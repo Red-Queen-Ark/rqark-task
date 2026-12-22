@@ -200,22 +200,13 @@ Optional trigger: cron `*/15 * * * * docker compose run --rm task --once --limit
   - Rule (AGENTS.md): no code comments in this repository; merge commits only, no squash/rebase merge, no `git revert`; PEP 758 `except A, B:` without parens is valid.
   - `.github/workflows` contains no test/lint workflow; checks are run locally per `CONTRIBUTING.md`.
 
-## 9. Future Considerations / Roadmap
-
-No roadmap is documented in the repository (TBD). Observations from the repository that may guide future work:
-
-- Scaling is bounded by the single-leader lease plus `TASK_CONCURRENCY`; multi-worker claiming with higher throughput is TBD.
-- Test, lint and type-check CI: not configured — `.github/workflows` contains only the image release workflow (TBD).
-- Metrics, tracing and alerting: not configured (TBD).
-- `.env` is not excluded by `.gitignore`; a token placed in it is a development secret, not planned work.
-
-## 10. Project Identification
+## 9. Project Identification
 
 - **Project Name**: rqark-task (Red Queen Ark Task)
 - **Primary Contact/Team**: RedQueenArk (`authors = [{ name = "RedQueenArk" }]` in `pyproject.toml`)
 - **License**: MIT (`LICENSE`)
 
-## 11. Glossary / Acronyms
+## 10. Glossary / Acronyms
 
 - **RQArk / Red Queen Ark**: the umbrella name for this ecosystem of AI agent services ("Red Queen" referencing the Resident Evil AI, "Ark" referencing the underground facility).
 - **rqark-core**: stateless AI agent engine library (agent loop, tools, prompts, streaming events).
