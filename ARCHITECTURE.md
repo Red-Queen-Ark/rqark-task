@@ -11,6 +11,7 @@ rqark-task/
 ├── src/rqark_task/               Worker package
 │   ├── loop.py                   TaskLoop: tick scheduling, claim, in-flight runs
 │   ├── runner.py                 ClaimedRun, InternalClient, execute(), run_once()
+│   ├── reaper.py                 reap_all(): sweeps stale worktrees from running sandboxes
 │   ├── leader.py                 Redis-lease leader election
 │   └── config.py / logging.py / memory.py / redis.py   Settings, logging, gc helpers, Redis pool
 ├── tests/                        Unit tests for leader, loop, memory, once and runner
@@ -175,6 +176,7 @@ Optional trigger: cron `*/15 * * * * docker compose run --rm task --once --limit
   - Workspace containers are created per run in `rqark-sandbox` using `SANDBOX_IMAGE`; the service mounts the host Docker socket, which grants the container Docker-daemon-level access to the host (inherent to the sibling-container design).
   - Run isolation: each run builds its own agent, data-cloud client and workspace, and closes/releases them when it finishes.
   - Memory/resource limits: `TASK_RUN_TIMEOUT` (600s), `TASK_STREAM_MAX_CHARS` (200000), `WORKSPACE_START_TIMEOUT` (30s), `WORKTREE_OPEN_TIMEOUT` (60s), `WORKTREE_CLOSE_TIMEOUT` (30s), `WORKSPACE_MAX_BYTES` (104857600), `WORKSPACE_SHELL_MAX_BYTES` (8388608), container `mem_limit` 2GB.
+  - Worktree sweep: the leader runs `reaper.reap_all` in `tick()` at most once per `WORKTREE_SWEEP_SECONDS`, visiting only the users whose sandbox containers are running and removing worktrees untouched for `WORKTREE_MAX_AGE` seconds that have no uncommitted changes; dirty and recently touched worktrees are kept.
   - `.github/workflows` defines only the release image build; no SAST/dependency scanning workflow.
   - `RQARK_MEMORY_AUTO_WRITE` defaults to `0` because a run token cannot read account switches for memory writes.
 

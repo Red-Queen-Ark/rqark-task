@@ -4,8 +4,9 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 
-from rqark_task.config import DATA_CLOUD_URL, INTERNAL_TOKEN, TASK_CONCURRENCY, TASK_TICK_SECONDS
+from rqark_task.config import DATA_CLOUD_URL, INTERNAL_TOKEN, TASK_CONCURRENCY, TASK_TICK_SECONDS, WORKTREE_SWEEP_SECONDS
 from rqark_task.leader import LeaderLease
+from rqark_task.reaper import reap_all
 from rqark_task.runner import ClaimedRun, InternalClient, execute
 
 logger = logging.getLogger(__name__)
@@ -19,12 +20,17 @@ class TaskLoop:
         tick_seconds: float = TASK_TICK_SECONDS,
         runner: Callable[..., Awaitable[None]] = execute,
         lease: LeaderLease | None = None,
+        reaper: Callable[[], Awaitable[int]] = reap_all,
+        sweep_seconds: float = WORKTREE_SWEEP_SECONDS,
     ):
         self.client = client or InternalClient()
         self.concurrency = max(concurrency, 1)
         self.tick_seconds = tick_seconds if tick_seconds > 0 else 1.0
         self._runner = runner
         self._lease = lease or LeaderLease()
+        self._reaper = reaper
+        self._sweep_seconds = sweep_seconds
+        self._last_sweep = 0.0
         self._inflight: set[asyncio.Task] = set()
         self._task: asyncio.Task | None = None
         self._blocked_logged = False
@@ -79,6 +85,7 @@ class TaskLoop:
                 logger.info('task loop idle: another worker holds the lease')
             return 0
         self._not_leader_logged = False
+        await self._sweep()
         slots = self.free_slots()
         if slots == 0:
             return 0
@@ -101,6 +108,21 @@ class TaskLoop:
         for run in runs:
             self._spawn(run)
         return len(runs)
+
+    async def _sweep(self) -> None:
+        """Runs the worktree reaper at most once per sweep_seconds on the leader."""
+        if self._sweep_seconds < 0:
+            return
+        now = asyncio.get_running_loop().time()
+        if self._last_sweep is not None and now - self._last_sweep < self._sweep_seconds:
+            return
+        self._last_sweep = now
+        try:
+            await self._reaper()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception('worktree sweep crashed')
 
     def _spawn(self, run: ClaimedRun) -> None:
         task = asyncio.create_task(self._run_one(run))

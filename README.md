@@ -106,6 +106,8 @@ docker compose run --rm task --once
 | `SANDBOX_IMAGE` | `ubuntu:24.04` | Image for that container. |
 | `WORKSPACE_START_TIMEOUT` | `30` | Seconds a container may take to start. |
 | `WORKTREE_REPO` | empty | Repository path relative to `/workspace` that each run checks out its own git worktree of; empty disables worktree isolation. |
+| `WORKTREE_MAX_AGE` | `604800` | Seconds a worktree may go untouched before the sweep considers it stale. |
+| `WORKTREE_SWEEP_SECONDS` | `3600` | Minimum gap between worktree sweeps on the leader; `0` sweeps on every tick, negative turns it off. |
 | `WORKSPACE_MAX_BYTES` | `104857600` | Largest file the workspace reads or writes. |
 | `WORKSPACE_SHELL_MAX_BYTES` | `8388608` | stdout and stderr cap for one shell call. |
 | `RQARK_MEMORY_AUTO_WRITE` | `0` | Whether a finished run is recorded in memory; a run token only reaches its own session, so the writer cannot read the account switches and its writes are refused. |
