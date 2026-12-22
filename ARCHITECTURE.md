@@ -134,22 +134,22 @@ Optional trigger: cron `*/15 * * * * docker compose run --rm task --once --limit
 
 ## 4. Data Stores
 
-- **Redis** — used only for the leader lease key `tasks:leader` (TTL `TASK_LEADER_TTL`, default 60s). Connection via `REDIS_URL` (default `redis://{REDIS_SERVER}:{REDIS_PORT}/0`). No other data is stored by this service.
-- **Data cloud (`rqark-data-cloud`)** — the authoritative store for tasks, runs, sessions and transcripts. This service only reads claim payloads from it and writes finalize updates and (on failure) session transcripts through its HTTP API and `RQArkDataCloudClient` (sessions) and `CloudStorage` (transcripts).
-- **Workspace containers (`rqark-sandbox`)** — per-run Docker containers named `rqark-user-<slug>-workspace` by `rqark-sandbox`, derived from the user id (sanitised, with a hash suffix when changed or a hash-only slug when nothing is left), using `SANDBOX_IMAGE` (default `ubuntu:24.04`). Their filesystem is created and managed by `rqark-sandbox`; the runner opens the workspace and never stops it.
+- **Redis** - used only for the leader lease key `tasks:leader` (TTL `TASK_LEADER_TTL`, default 60s). Connection via `REDIS_URL` (default `redis://{REDIS_SERVER}:{REDIS_PORT}/0`). No other data is stored by this service.
+- **Data cloud (`rqark-data-cloud`)** - the authoritative store for tasks, runs, sessions and transcripts. This service only reads claim payloads from it and writes finalize updates and (on failure) session transcripts through its HTTP API and `RQArkDataCloudClient` (sessions) and `CloudStorage` (transcripts).
+- **Workspace containers (`rqark-sandbox`)** - per-run Docker containers named `rqark-user-<slug>-workspace` by `rqark-sandbox`, derived from the user id (sanitised, with a hash suffix when changed or a hash-only slug when nothing is left), using `SANDBOX_IMAGE` (default `ubuntu:24.04`). Their filesystem is created and managed by `rqark-sandbox`; the runner opens the workspace and never stops it.
 - **No local database or file store** in this repository.
 
 ## 5. External Integrations / APIs
 
 - **rqark-data-cloud** (`DATA_CLOUD_URL`, default `http://localhost:7302`):
-  - `POST /api/internal/tasks/claim` — body `{"limit": n}`, returns `{"runs": [...]}`.
-  - `PATCH /api/internal/tasks/{task_id}/runs/{run_id}` — body `{"status", "error", "session_id"}`.
+  - `POST /api/internal/tasks/claim` - body `{"limit": n}`, returns `{"runs": [...]}`.
+  - `PATCH /api/internal/tasks/{task_id}/runs/{run_id}` - body `{"status", "error", "session_id"}`.
   - Authentication: `X-Internal-Token: <INTERNAL_TOKEN>` header on both.
   - Also used through `RQArkDataCloudClient` (API key = the run's `actor_token`) for sessions, model proxying and transcript saving.
-- **Redis** — leader election lease (see 3.3, 4).
-- **Docker daemon** — accessed through the mounted `/var/run/docker.sock` so `rqark-sandbox` can start sibling workspace containers.
-- **rqark-agent-cloud** — no direct integration; both services communicate only with `rqark-data-cloud`.
-- **GitHub Container Registry (ghcr.io)** — image publish target from CI.
+- **Redis** - leader election lease (see 3.3, 4).
+- **Docker daemon** - accessed through the mounted `/var/run/docker.sock` so `rqark-sandbox` can start sibling workspace containers.
+- **rqark-agent-cloud** - no direct integration; both services communicate only with `rqark-data-cloud`.
+- **GitHub Container Registry (ghcr.io)** - image publish target from CI.
 
 ## 6. Deployment & Infrastructure
 
@@ -160,7 +160,7 @@ Optional trigger: cron `*/15 * * * * docker compose run --rm task --once --limit
 - **Scheduling**: production is designed to be driven by a host cron timer:
   `*/15 * * * * cd /srv/rqark-task && docker compose -f docker-compose.production.yml run --rm task --once`.
   Pre-pulling the image is optional: on first use `rqark-sandbox` catches `ImageNotFound` and pulls it.
-- **CI/CD**: `.github/workflows/release.yml` — on pushing a `v*` tag (and manual `workflow_dispatch` when ref is a tag): builds `linux/amd64` and `linux/arm64` via `docker/build-push-action`, pushes per-platform digests to `ghcr.io/<repo>`, then a `merge` job creates a manifest list tagged `X.Y.Z` and `X.Y` using `docker/metadata-action` semver tags. GitHub Actions cache `type=gha`.
+- **CI/CD**: `.github/workflows/release.yml` - on pushing a `v*` tag (and manual `workflow_dispatch` when ref is a tag): builds `linux/amd64` and `linux/arm64` via `docker/build-push-action`, pushes per-platform digests to `ghcr.io/<repo>`, then a `merge` job creates a manifest list tagged `X.Y.Z` and `X.Y` using `docker/metadata-action` semver tags. GitHub Actions cache `type=gha`.
 - **Monitoring**: only structured-to-console logging via `logging` (stdout/stderr) with `LOG_LEVEL`. No metrics, tracing or alerting configured in this repository.
 
 ## 7. Security Considerations
@@ -192,7 +192,7 @@ Optional trigger: cron `*/15 * * * * docker compose run --rm task --once --limit
   ```bash
   docker compose run --rm task --once --limit N
   ```
-- **Testing**: `uv run pytest` (pytest with `pytest-asyncio`, `asyncio_mode = "auto"`, `testpaths = ["tests"]`). Tests use fakes (FakeRedis, FakeClient, FakeStorage, FakeWorkspace) and monkeypatch — no live Redis or data cloud required.
+- **Testing**: `uv run pytest` (pytest with `pytest-asyncio`, `asyncio_mode = "auto"`, `testpaths = ["tests"]`). Tests use fakes (FakeRedis, FakeClient, FakeStorage, FakeWorkspace) and monkeypatch - no live Redis or data cloud required.
 - **Code quality**:
   - `uv run ruff check --fix` (primary; ruff selects `E`, `F`, `I`, `N`, `W`, ignores `E501`, line-length 240, target py314, single quotes)
   - `uv run ty check --fix` (primary type check; tests excluded)
