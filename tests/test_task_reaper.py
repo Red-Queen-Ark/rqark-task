@@ -20,6 +20,11 @@ def clean(monkeypatch):
     FakeWorkspace.instances = []
     monkeypatch.setattr(reaper_module, 'Workspace', FakeWorkspace)
     monkeypatch.setattr(reaper_module, 'SANDBOX_IMAGE', 'image:tag')
+
+    async def no_live(user_id):
+        return set()
+
+    monkeypatch.setattr(reaper_module, 'live_worktrees', no_live)
     yield
     FakeWorkspace.instances = []
 
@@ -27,7 +32,7 @@ def clean(monkeypatch):
 async def test_a_reap_visits_the_users_that_are_running(clean, monkeypatch):
     visited: list[tuple[str, str, float]] = []
 
-    async def fake_reap(workspace, repo, max_age):
+    async def fake_reap(workspace, repo, max_age, **kwargs):
         visited.append((workspace.user_id, repo, max_age))
         return ['run-1'], []
 
@@ -40,7 +45,7 @@ async def test_a_reap_visits_the_users_that_are_running(clean, monkeypatch):
 
 
 async def test_no_repository_means_no_sweep(clean, monkeypatch):
-    async def never(workspace, repo, max_age):
+    async def never(workspace, repo, max_age, **kwargs):
         raise AssertionError('no sweep should run')
 
     monkeypatch.setattr(reaper_module, 'reap_worktrees', never)
@@ -52,7 +57,7 @@ async def test_no_repository_means_no_sweep(clean, monkeypatch):
 async def test_a_user_whose_sweep_crashes_does_not_stop_the_next(clean, monkeypatch):
     visited: list[str] = []
 
-    async def fake_reap(workspace, repo, max_age):
+    async def fake_reap(workspace, repo, max_age, **kwargs):
         visited.append(workspace.user_id)
         if workspace.user_id == 'u1':
             raise RuntimeError('runtime exploded')
@@ -67,7 +72,7 @@ async def test_a_user_whose_sweep_crashes_does_not_stop_the_next(clean, monkeypa
 async def test_the_reaper_uses_the_running_sandboxes_when_no_users_are_given(clean, monkeypatch):
     monkeypatch.setattr(reaper_module, 'running_sandbox_users', lambda: ['u9'])
 
-    async def fake_reap(workspace, repo, max_age):
+    async def fake_reap(workspace, repo, max_age, **kwargs):
         return ['run-1'], []
 
     monkeypatch.setattr(reaper_module, 'reap_worktrees', fake_reap)
@@ -165,3 +170,51 @@ async def test_a_zero_interval_sweeps_on_every_tick(monkeypatch):
     await loop.tick()
 
     assert sweeps == [1, 1]
+
+
+async def test_a_live_session_worktree_is_skipped(clean, monkeypatch):
+    seen: list[set[str]] = []
+
+    async def live(user_id):
+        return {'session-1'} if user_id == 'u1' else set()
+
+    async def fake_reap(workspace, repo, max_age, skip=()):
+        seen.append(set(skip))
+        return [], ['session-1'] if skip else []
+
+    monkeypatch.setattr(reaper_module, 'live_worktrees', live)
+    monkeypatch.setattr(reaper_module, 'reap_worktrees', fake_reap)
+
+    await reaper_module.reap_all(max_age=60, repo='repos/me/project', users=['u1', 'u2'])
+
+    assert seen == [{'session-1'}, set()]
+
+
+class FakeRedis:
+    def __init__(self, keys):
+        self.keys = list(keys)
+
+    async def scan_iter(self, match):
+        assert match == 'chat:worktree:u1:*'
+        for key in self.keys:
+            yield key
+
+
+async def test_live_worktrees_reads_the_marks_of_one_user(monkeypatch):
+    redis = FakeRedis(['chat:worktree:u1:s1', 'chat:worktree:u1:s2'])
+    monkeypatch.setattr(reaper_module, 'get_redis', lambda: _returns(redis))
+
+    assert await reaper_module.live_worktrees('u1') == {'s1', 's2'}
+
+
+async def test_no_redis_means_no_live_worktrees(monkeypatch):
+    monkeypatch.setattr(reaper_module, 'get_redis', lambda: _returns(None))
+
+    assert await reaper_module.live_worktrees('u1') == set()
+
+
+def _returns(value):
+    async def inner():
+        return value
+
+    return inner()
