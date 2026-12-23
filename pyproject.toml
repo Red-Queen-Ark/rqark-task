@@ -13,7 +13,7 @@ dependencies = [
     "redis[hiredis]>=5.2.0",
     "rqark-app==0.16.2",
     "rqark-core==0.5.10",
-    "rqark-sandbox==0.4.7",
+    "rqark-sandbox==0.4.9",
 ]
 
 [build-system]
