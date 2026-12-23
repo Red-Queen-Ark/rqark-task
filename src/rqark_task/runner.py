@@ -14,8 +14,9 @@ from rqark_app.types.session import Session
 from rqark_core.types.chat import AssistantMessage, Chunk, UserMessage
 from rqark_sandbox import swap_agent
 from rqark_sandbox.workspace import Workspace
+from rqark_sandbox.worktree import WorktreeError, ensure_worktree, remove_worktree
 
-from rqark_task.config import DATA_CLOUD_TIMEOUT, DATA_CLOUD_URL, INTERNAL_TOKEN, SANDBOX_ENABLED, SANDBOX_IMAGE, TASK_RUN_TIMEOUT, TASK_STREAM_MAX_CHARS, WORKSPACE_START_TIMEOUT
+from rqark_task.config import DATA_CLOUD_TIMEOUT, DATA_CLOUD_URL, INTERNAL_TOKEN, SANDBOX_ENABLED, SANDBOX_IMAGE, TASK_RUN_TIMEOUT, TASK_STREAM_MAX_CHARS, WORKSPACE_START_TIMEOUT, WORKTREE_REPO
 from rqark_task.memory import release_memory
 
 logger = logging.getLogger(__name__)
@@ -167,8 +168,6 @@ def _build_app(run: ClaimedRun) -> tuple[Any, AgentApp, CloudStorage, Workspace 
         raise RunnerError('PROVIDER_NOT_FOUND') from error
 
     workspace = Workspace(run.user_id, image=SANDBOX_IMAGE) if SANDBOX_ENABLED else None
-    if workspace is not None:
-        swap_agent(agent, workspace)
 
     client = RQArkDataCloudClient(CloudConfig(url=DATA_CLOUD_URL, api_key=run.actor_token), timeout=DATA_CLOUD_TIMEOUT)
     storage = CloudStorage(client, source=TASK_SOURCE)
@@ -192,6 +191,43 @@ async def _close_client(extras: dict[str, object] | None) -> None:
         logger.exception('cannot close the data cloud client')
 
 
+async def _open_worktree(workspace: Workspace, run: ClaimedRun) -> None:
+    if not WORKTREE_REPO:
+        return
+    subdir = await ensure_worktree(workspace, WORKTREE_REPO, run.run_id)
+    if subdir is not None:
+        workspace.subdir = subdir
+
+
+WORKTREE_OPEN_TIMEOUT = 60.0
+WORKTREE_CLOSE_TIMEOUT = 30.0
+
+
+async def _close_worktree(workspace: Workspace | None, run: ClaimedRun) -> None:
+    """Removes the run's worktree; nothing to do when the run never opened one.
+
+    A worktree that was added but whose add call was interrupted before the
+    subdir landed is still removed, so the cleanup does not depend on subdir
+    alone; a run that never had a worktree simply has nothing to remove.
+    """
+    if workspace is None or not WORKTREE_REPO:
+        return
+    try:
+        await asyncio.wait_for(remove_worktree(workspace, WORKTREE_REPO, run.run_id), WORKTREE_CLOSE_TIMEOUT)
+    except TimeoutError:
+        logger.warning('worktree removal timed out, its files are kept run=%s', run.run_id)
+    except Exception:
+        if workspace.subdir:
+            logger.exception('cannot remove the worktree, its files are kept run=%s', run.run_id)
+
+
+async def _abandon(workspace: Workspace, run: ClaimedRun, extras: dict[str, object]) -> None:
+    try:
+        await _run_to_completion(_close_worktree(workspace, run))
+    finally:
+        await _run_to_completion(_close_client(extras))
+
+
 async def _build_and_open(run: ClaimedRun) -> tuple[Any, AgentApp, CloudStorage, Workspace | None, dict[str, object]]:
     agent, app, storage, workspace, extras = _build_app(run)
     if workspace is None:
@@ -199,10 +235,19 @@ async def _build_and_open(run: ClaimedRun) -> tuple[Any, AgentApp, CloudStorage,
     try:
         await asyncio.wait_for(workspace.ensure(), WORKSPACE_START_TIMEOUT)
     except TimeoutError as error:
-        await _close_client(extras)
+        await _abandon(workspace, run, extras)
         raise RunnerError('WORKSPACE_TIMEOUT') from error
     except BaseException:
-        await _close_client(extras)
+        await _abandon(workspace, run, extras)
+        raise
+    try:
+        await asyncio.wait_for(_open_worktree(workspace, run), WORKTREE_OPEN_TIMEOUT)
+        swap_agent(agent, workspace)
+    except (TimeoutError, WorktreeError) as error:
+        await _abandon(workspace, run, extras)
+        raise RunnerError('WORKTREE_FAILED') from error
+    except BaseException:
+        await _abandon(workspace, run, extras)
         raise
     return agent, app, storage, workspace, extras
 
@@ -271,10 +316,11 @@ async def execute(client: InternalClient, run: ClaimedRun) -> None:
     storage: CloudStorage | None = None
     app: AgentApp | None = None
     agent: Any = None
+    workspace: Workspace | None = None
     extras: dict[str, object] | None = None
 
     try:
-        agent, app, storage, _, extras = await _build_and_open(run)
+        agent, app, storage, workspace, extras = await _build_and_open(run)
         stream.connect(app)
 
         session = await app.session_mgr.get_or_create(run.session_id)
@@ -303,7 +349,10 @@ async def execute(client: InternalClient, run: ClaimedRun) -> None:
                         logger.exception('cannot save the partial transcript run=%s', run.run_id)
                 await _finalize(client, run, status, error)
             finally:
-                await _close_client(extras)
+                try:
+                    await _close_worktree(workspace, run)
+                finally:
+                    await _close_client(extras)
 
         try:
             await _run_to_completion(close_out())

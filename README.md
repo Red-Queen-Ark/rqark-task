@@ -105,6 +105,7 @@ docker compose run --rm task --once
 | `SANDBOX_ENABLED` | `true` | Run the agent inside a workspace container. |
 | `SANDBOX_IMAGE` | `ubuntu:24.04` | Image for that container. |
 | `WORKSPACE_START_TIMEOUT` | `30` | Seconds a container may take to start. |
+| `WORKTREE_REPO` | empty | Repository path relative to `/workspace` that each run checks out its own git worktree of; empty disables worktree isolation. |
 | `WORKSPACE_MAX_BYTES` | `104857600` | Largest file the workspace reads or writes. |
 | `WORKSPACE_SHELL_MAX_BYTES` | `8388608` | stdout and stderr cap for one shell call. |
 | `RQARK_MEMORY_AUTO_WRITE` | `0` | Whether a finished run is recorded in memory; a run token only reaches its own session, so the writer cannot read the account switches and its writes are refused. |
